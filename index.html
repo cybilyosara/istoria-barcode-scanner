@@ -3,25 +3,73 @@
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#101f36;color:#fff;font:16px Arial,sans-serif;padding:18px}.wrap{max-width:560px;margin:auto}.brand{color:#e1bd68;font-size:13px;letter-spacing:2px;font-weight:bold}.card{background:#fff;color:#17243a;border-radius:18px;padding:18px;margin-top:16px}h1{font-size:23px;margin:8px 0}p{color:#64748b;line-height:1.5}button{border:0;border-radius:12px;padding:14px 18px;font-weight:bold;font-size:16px;background:#d8b45b;color:#17243a;width:100%;margin-top:10px}button.secondary{background:#e9eef4}#reader{width:100%;overflow:hidden;border-radius:12px;margin-top:14px}#status{background:#f1f5f9;color:#17243a;padding:12px;border-radius:10px;margin-top:12px;line-height:1.45}.hint{font-size:13px}
 </style><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script></head>
-<body><main class="wrap"><div class="brand">MARCHING BAND SYI'AR PUTRA UMMUL QURO</div><section class="card"><h1>ISTORIA Barcode Scanner</h1><p>Arahkan kamera belakang HP ke barcode anggota. Setelah terbaca, nomor RFID akan dikirim kembali ke ISTORIA SYSTEM.</p><div id="reader"></div><button id="start" type="button">IZINKAN & BUKA KAMERA</button><button id="stop" class="secondary" type="button" disabled>MATIKAN KAMERA</button><div id="status">Tekan tombol untuk meminta izin kamera Chrome. Pilih Izinkan jika diminta.</div><p class="hint">Buka scanner dari tombol BARCODE HP di ISTORIA SYSTEM. Setelah barcode terbaca, halaman ini akan kembali ke ISTORIA untuk mencatat absensi.</p></section></main>
+<body><main class="wrap"><div class="brand">MARCHING BAND SYI'AR PUTRA UMMUL QURO</div><section class="card"><h1>ISTORIA Barcode Scanner</h1><p>Arahkan kamera belakang HP ke barcode anggota. Setelah terbaca, absensi diproses otomatis. Kamera tetap aktif untuk memindai anggota berikutnya.</p><div id="reader"></div><button id="start" type="button">IZINKAN & BUKA KAMERA</button><button id="stop" class="secondary" type="button" disabled>SELESAI SCAN</button><iframe id="callbackFrame" title="ISTORIA callback" style="display:none;width:0;height:0;border:0"></iframe><div id="status">Tekan tombol untuk meminta izin kamera Chrome. Pilih Izinkan jika diminta.</div><p class="hint">Buka scanner dari tombol BARCODE HP di ISTORIA SYSTEM. Scanner akan tetap aktif untuk absensi beruntun. Tekan SELESAI SCAN jika sudah selesai.</p></section></main>
 <script>
-let scanner=null,busy=false;const statusEl=document.getElementById('status');
+let scanner=null, busy=false, lastCode='', lastAt=0, callbackTimer=null;
+const statusEl=document.getElementById('status');
 const params=new URLSearchParams(location.search);
 const returnUrl=params.get('returnUrl')||'https://script.google.com/macros/s/AKfycbwxvQaczBOc1H8Mp22HtuJmPU3Klczom1QqrK3woWWiU3LzgRaSh35a3KtSrmuh-R-Vkw/exec';
+const callbackFrame=document.getElementById('callbackFrame');
+const startBtn=document.getElementById('start');
+const stopBtn=document.getElementById('stop');
 async function start(){
- const btn=document.getElementById('start');btn.disabled=true;statusEl.textContent='Meminta izin kamera kepada Chrome...';
- if(!window.isSecureContext||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){statusEl.textContent='Kamera membutuhkan HTTPS dan browser yang mendukung akses kamera.';btn.disabled=false;sendStatus(statusEl.textContent);return;}
- let stream=null;
+ startBtn.disabled=true; statusEl.textContent='Meminta izin kamera kepada Chrome...';
+ if(!window.isSecureContext||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+  statusEl.textContent='Kamera membutuhkan HTTPS dan browser yang mendukung akses kamera.';startBtn.disabled=false;return;
+ }
  try{
-  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
-  stream.getTracks().forEach(t=>t.stop());stream=null;
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+  stream.getTracks().forEach(t=>t.stop());
   if(!window.Html5Qrcode)throw new Error('Pustaka pemindai gagal dimuat. Periksa internet dan muat ulang.');
   if(!scanner)scanner=new Html5Qrcode('reader');
-  await scanner.start({facingMode:'environment'},{fps:12,qrbox:{width:280,height:160},formatsToSupport:[Html5QrcodeSupportedFormats.CODE_128,Html5QrcodeSupportedFormats.EAN_13,Html5QrcodeSupportedFormats.EAN_8,Html5QrcodeSupportedFormats.QR_CODE]},decoded,()=>{});
-  document.getElementById('stop').disabled=false;statusEl.textContent='Kamera aktif. Arahkan barcode anggota ke dalam bingkai.';sendStatus(statusEl.textContent);
- }catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());btn.disabled=false;let m=e&&e.name==='NotAllowedError'?'Izin kamera ditolak. Buka setelan situs pada alamat halaman scanner ini, ubah Kamera menjadi Izinkan, lalu muat ulang.':(e.message||String(e));statusEl.textContent='Kamera tidak dapat dibuka: '+m;sendStatus(statusEl.textContent);}
+  await scanner.start({facingMode:'environment'},
+   {fps:12,qrbox:{width:280,height:160},formatsToSupport:[
+    Html5QrcodeSupportedFormats.CODE_128,Html5QrcodeSupportedFormats.EAN_13,
+    Html5QrcodeSupportedFormats.EAN_8,Html5QrcodeSupportedFormats.QR_CODE]},
+   decoded,()=>{});
+  stopBtn.disabled=false;
+  statusEl.textContent='Kamera aktif. Scan barcode anggota satu per satu. Kamera tetap menyala setelah setiap scan.';
+ }catch(e){
+  startBtn.disabled=false;
+  const m=e&&e.name==='NotAllowedError'?'Izin kamera ditolak. Buka setelan situs scanner ini, ubah Kamera menjadi Izinkan, lalu muat ulang.':(e.message||String(e));
+  statusEl.textContent='Kamera tidak dapat dibuka: '+m;
+ }
 }
-async function stop(){if(scanner){try{if(scanner.isScanning)await scanner.stop()}catch(e){}}document.getElementById('start').disabled=false;document.getElementById('stop').disabled=true;statusEl.textContent='Kamera dimatikan.';}
-async function decoded(text){if(busy)return;const code=String(text||'').trim();if(!/^\d+$/.test(code)){statusEl.textContent='Barcode terbaca, tetapi bukan nomor RFID angka.';return;}busy=true;statusEl.textContent='Barcode '+code+' berhasil dibaca. Mengirim ke ISTORIA...';await stop();if(!/^https:\/\//i.test(returnUrl)){statusEl.textContent='Alamat kembali ISTORIA tidak valid.';busy=false;return;}const joiner=returnUrl.includes('?')?'&':'?';location.href=returnUrl+joiner+'barcode='+encodeURIComponent(code);}
-document.getElementById('start').addEventListener('click',start);document.getElementById('stop').addEventListener('click',stop);window.addEventListener('beforeunload',stop);
+async function stop(){
+ if(scanner){try{if(scanner.isScanning)await scanner.stop();}catch(e){}}
+ startBtn.disabled=false;stopBtn.disabled=true;busy=false;
+ if(callbackTimer)clearTimeout(callbackTimer);
+ statusEl.textContent='Sesi scan selesai. Kamera dimatikan. Silakan kembali ke ISTORIA SYSTEM.';
+}
+function sendBarcodeToIstoria(code){
+ if(!/^https:\/\//i.test(returnUrl)){statusEl.textContent='Alamat ISTORIA tidak valid.';busy=false;return;}
+ const sep=returnUrl.includes('?')?'&':'?';
+ callbackFrame.src='about:blank';
+ setTimeout(()=>{
+  callbackFrame.src=returnUrl+sep+'barcode='+encodeURIComponent(code)+'&embed=1&ts='+Date.now();
+  callbackTimer=setTimeout(()=>{
+   if(busy){statusEl.textContent='Belum menerima konfirmasi dari ISTORIA. Periksa koneksi sebelum mencoba lagi.';busy=false;}
+  },15000);
+ },80);
+}
+function decoded(text){
+ const code=String(text||'').trim();
+ if(!/^\d+$/.test(code)){statusEl.textContent='Barcode terbaca, tetapi bukan nomor RFID angka.';return;}
+ const now=Date.now();
+ if(busy||(code===lastCode&&now-lastAt<2500))return;
+ busy=true;lastCode=code;lastAt=now;
+ statusEl.textContent='Barcode '+code+' terbaca. Sedang mencatat absensi...';
+ sendBarcodeToIstoria(code);
+}
+window.addEventListener('message',event=>{
+ let host='';try{host=new URL(event.origin).hostname;}catch(e){}
+ if(event.origin!=='https://script.google.com'&&!host.endsWith('.googleusercontent.com'))return;
+ const data=event.data;if(!data||data.type!=='ISTORIA_BARCODE_RESULT')return;
+ if(callbackTimer)clearTimeout(callbackTimer);
+ const detail=data.name?(data.name+' · '+(data.time||'')+' · '+(data.session||'')):data.message;
+ statusEl.textContent=(data.ok?'BERHASIL':'TIDAK BERHASIL')+' — '+(detail||data.message||'Hasil diterima')+'. Siap scan anggota berikutnya.';
+ busy=false;lastAt=Date.now();
+});
+startBtn.addEventListener('click',start);stopBtn.addEventListener('click',stop);
+window.addEventListener('pagehide',()=>{if(scanner&&scanner.isScanning)scanner.stop().catch(()=>{});});
 </script></body></html>
