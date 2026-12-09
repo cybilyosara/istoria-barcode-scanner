@@ -5,13 +5,31 @@
 </style><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script></head>
 <body><main class="wrap"><div class="brand">MARCHING BAND SYI'AR PUTRA UMMUL QURO</div><section class="card"><h1>ISTORIA Barcode Scanner</h1><p>Arahkan kamera belakang HP ke barcode anggota. Setelah terbaca, absensi diproses otomatis. Kamera tetap aktif untuk memindai anggota berikutnya.</p><div id="reader"></div><button id="start" type="button">IZINKAN & BUKA KAMERA</button><button id="stop" class="secondary" type="button" disabled>SELESAI SCAN</button><iframe id="callbackFrame" title="ISTORIA callback" style="display:none;width:0;height:0;border:0"></iframe><div id="status">Tekan tombol untuk meminta izin kamera Chrome. Pilih Izinkan jika diminta.</div><p class="hint">Buka scanner dari tombol BARCODE HP di ISTORIA SYSTEM. Scanner akan tetap aktif untuk absensi beruntun. Tekan SELESAI SCAN jika sudah selesai.</p></section></main>
 <script>
-let scanner=null, busy=false, lastCode='', lastAt=0, callbackTimer=null;
+let scanner=null, busy=false, lastCode='', lastAt=0, callbackTimer=null, audioCtx=null;
 const statusEl=document.getElementById('status');
 const params=new URLSearchParams(location.search);
 const returnUrl=params.get('returnUrl')||'https://script.google.com/macros/s/AKfycbwxvQaczBOc1H8Mp22HtuJmPU3Klczom1QqrK3woWWiU3LzgRaSh35a3KtSrmuh-R-Vkw/exec';
 const callbackFrame=document.getElementById('callbackFrame');
 const startBtn=document.getElementById('start');
 const stopBtn=document.getElementById('stop');
+function playSuccessBeep(){
+ try{
+  if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  if(audioCtx.state==='suspended') audioCtx.resume();
+  const now=audioCtx.currentTime;
+  [0,0.16].forEach(offset=>{
+   const osc=audioCtx.createOscillator();
+   const gain=audioCtx.createGain();
+   osc.type='sine';
+   osc.frequency.setValueAtTime(1046.5,now+offset);
+   gain.gain.setValueAtTime(0.0001,now+offset);
+   gain.gain.exponentialRampToValueAtTime(0.22,now+offset+0.012);
+   gain.gain.exponentialRampToValueAtTime(0.0001,now+offset+0.095);
+   osc.connect(gain);gain.connect(audioCtx.destination);
+   osc.start(now+offset);osc.stop(now+offset+0.105);
+  });
+ }catch(e){/* Beep opsional; absensi tetap berjalan jika audio diblokir browser. */}
+}
 async function start(){
  startBtn.disabled=true; statusEl.textContent='Meminta izin kamera kepada Chrome...';
  if(!window.isSecureContext||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
@@ -67,7 +85,8 @@ window.addEventListener('message',event=>{
  const data=event.data;if(!data||data.type!=='ISTORIA_BARCODE_RESULT')return;
  if(callbackTimer)clearTimeout(callbackTimer);
  const detail=data.name?(data.name+' · '+(data.time||'')+' · '+(data.session||'')):data.message;
- statusEl.textContent=(data.ok?'BERHASIL':'TIDAK BERHASIL')+' — '+(detail||data.message||'Hasil diterima')+'. Siap scan anggota berikutnya.';
+ if(data.ok) playSuccessBeep();
+ statusEl.textContent=(data.ok?'BERHASIL ✓':'TIDAK BERHASIL')+' — '+(detail||data.message||'Hasil diterima')+'. '+(data.ok?'Siap scan anggota berikutnya.':'Periksa data, lalu scan anggota berikutnya.');
  busy=false;lastAt=Date.now();
 });
 startBtn.addEventListener('click',start);stopBtn.addEventListener('click',stop);
