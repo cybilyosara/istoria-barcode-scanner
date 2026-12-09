@@ -17,18 +17,18 @@ function playSuccessBeep(){
   if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)();
   if(audioCtx.state==='suspended') audioCtx.resume();
   const now=audioCtx.currentTime;
-  [0,0.16].forEach(offset=>{
-   const osc=audioCtx.createOscillator();
-   const gain=audioCtx.createGain();
-   osc.type='sine';
-   osc.frequency.setValueAtTime(1046.5,now+offset);
-   gain.gain.setValueAtTime(0.0001,now+offset);
-   gain.gain.exponentialRampToValueAtTime(0.22,now+offset+0.012);
-   gain.gain.exponentialRampToValueAtTime(0.0001,now+offset+0.095);
-   osc.connect(gain);gain.connect(audioCtx.destination);
-   osc.start(now+offset);osc.stop(now+offset+0.105);
-  });
- }catch(e){/* Beep opsional; absensi tetap berjalan jika audio diblokir browser. */}
+  const osc=audioCtx.createOscillator();
+  const gain=audioCtx.createGain();
+  osc.type='sine';
+  // Satu bunyi BIP yang utuh, bukan dua bunyi pendek seperti 'tek-tek'.
+  osc.frequency.setValueAtTime(880,now);
+  gain.gain.setValueAtTime(0.0001,now);
+  gain.gain.exponentialRampToValueAtTime(0.28,now+0.025);
+  gain.gain.setValueAtTime(0.28,now+0.20);
+  gain.gain.exponentialRampToValueAtTime(0.0001,now+0.30);
+  osc.connect(gain);gain.connect(audioCtx.destination);
+  osc.start(now);osc.stop(now+0.31);
+ }catch(e){/* Bunyi opsional; absensi tetap berjalan jika audio diblokir browser. */}
 }
 async function start(){
  startBtn.disabled=true; statusEl.textContent='Meminta izin kamera kepada Chrome...';
